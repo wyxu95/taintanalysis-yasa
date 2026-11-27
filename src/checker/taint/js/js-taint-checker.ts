@@ -18,7 +18,11 @@ const SanitizerChecker = require('../../sanitizer/sanitizer-checker')
 const TaintOutputStrategy = require('../../common/output/taint-output-strategy')
 const { handleException } = require('../../../engine/analyzer/common/exception-handler')
 
+const completeEntryPoint = require('../common-kit/entry-points-util')
+const CurrentEntryPoint = require('../../../engine/analyzer/common/entrypoint/current-entrypoint')
+
 const TAINT_TAG_NAME_JS_TAINT = 'JS_INPUT'
+const LIBRARY_EXPORT_ATTRIBUTE = 'jsLibraryExport'
 
 /**
  *
@@ -159,6 +163,12 @@ class JsTaintChecker extends TaintChecker {
       }
     }
 
+    // library mode (YASA_JS_LIBRARY=1): the exported functions of the project's modules are entry points whose
+    // parameters are sources, before the call-graph entry points so that these skip the same functions
+    if (process.env.YASA_JS_LIBRARY === '1' && config.entryPointMode !== 'ONLY_CUSTOM') {
+      this.entryPoints.push(...this.collectLibraryExportEntryPoints(topScope))
+    }
+
     // 使用callgraph边界+file作为entrypoint
     if (config.entryPointMode !== 'ONLY_CUSTOM') {
       const fullCallGraphFileEntryPoint = require('../../common/full-callgraph-file-entrypoint')
@@ -170,6 +180,70 @@ class JsTaintChecker extends TaintChecker {
       const fullFileEntrypoint = fullCallGraphFileEntryPoint.getAllFileEntryPointsUsingFileManager(analyzer)
       this.entryPoints.push(...fullCallGraphEntrypoint)
       this.entryPoints.push(...fullFileEntrypoint)
+    }
+  }
+
+  /**
+   * library mode: the functions that a module of the project exports (module.exports, its properties, the
+   * prototype methods and static members of an exported function or class), as entry points
+   * @param topScope
+   */
+  collectLibraryExportEntryPoints(topScope: any): any[] {
+    const seen = new Set<string>()
+    const out: any[] = []
+    const add = (f: any) => {
+      // module.exports = function (...): processModule gives the exported value the module's AST; its function
+      // definition stays in ast.fdef, so the entry point is a copy of the value with that definition as its node
+      if (f?.ast?.node?.type === 'CompileUnit' && f.ast.fdef?.type === 'FunctionDefinition') {
+        const fdef = f.ast.fdef
+        f = f.clone()
+        f.ast = fdef
+      }
+      const loc = f?.ast?.node?.loc
+      if (!loc?.sourcefile || !Array.isArray(f.ast.node.parameters)) return
+      const key = JSON.stringify(loc)
+      if (seen.has(key)) return
+      seen.add(key)
+      const entryPoint = completeEntryPoint(f)
+      entryPoint.attribute = LIBRARY_EXPORT_ATTRIBUTE
+      out.push(entryPoint)
+    }
+    const visit = (v: any, depth: number) => {
+      if (!v || depth > 2) return
+      if (v.vtype === 'union') {
+        v.value?.forEach((u: any) => visit(u, depth))
+        return
+      }
+      if (v.vtype === 'fclos') add(v)
+      if (typeof v.members?.entries !== 'function') return
+      for (const [name, member] of v.members.entries()) {
+        visit(member, name === 'prototype' ? depth : depth + 1)
+      }
+    }
+    for (const [, exported] of topScope.context.modules.members.entries()) {
+      if (exported?.node_module) continue // a module that the project requires but does not hold
+      visit(exported, 0)
+    }
+    return out
+  }
+
+  /**
+   * library mode: the parameters of an exported function are sources
+   * @param analyzer
+   * @param scope
+   * @param node
+   * @param state
+   * @param info
+   */
+  triggerAtSymbolInterpretOfEntryPointBefore(analyzer: any, scope: any, node: any, state: any, info: any) {
+    if (config.analyzer !== 'JavaScriptAnalyzer') return
+    const entryPoint = CurrentEntryPoint.getCurrentEntryPoint()
+    if (entryPoint?.attribute !== LIBRARY_EXPORT_ATTRIBUTE) return
+    const fclos = entryPoint.entryPointSymVal
+    for (const para of fclos?.ast?.node?.parameters ?? []) {
+      // para.id (the Identifier), as the analyzer evaluates the arguments of an entry point
+      const argv = analyzer.processInstruction(fclos, para.id || para, state)
+      IntroduceTaint.markTaintSource(argv, { path: para, kind: TAINT_TAG_NAME_JS_TAINT })
     }
   }
 
