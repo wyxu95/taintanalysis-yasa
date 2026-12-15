@@ -62,6 +62,10 @@ lines, entry points, marked sources, matched sinks, findings, times).
 
 ## Benchmark run (misc/taint/yasa_wrapper.py, misc/taint/pipeline-yasa.json)
 
+The runs of November 2026 below used configurations that evaluation-pipeline no longer has: `pipeline-yasa-benchmark.json`,
+`pipeline-yasa-library.json` and the wrapper's `--library` are in its Git history, last in commit 5b447001. Today there are
+stock YASA and YASA+ (last section).
+
 - One run per case over `package/`, with the four JavaScript taint checkers and their published rule files; 10 GB
   memory (V8 heap 9 GB), 2880 s.
 - A finding counts by its rule: `child_process.*`/`exec`/`execSync`/`spawnSync`/`shelljs.exec` command-injection,
