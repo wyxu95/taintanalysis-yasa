@@ -54,6 +54,8 @@ function getCurrentEntryPointOwnerKey(): string | undefined {
   return _entryPointConfig.getEntryPointOwnerKey?.()
 }
 
+const SHARED_SOURCE = process.env.YASA_SHARED_SOURCE === '1'
+
 export class TaintRecord {
   _owner: any
   /**
@@ -194,6 +196,7 @@ export class TaintRecord {
       this.addSanitizerTag(tag)
       return
     }
+    this.releaseForeignTaint()
     const map = this.ensureTagTraces()
     if (!map.has(tag)) map.set(tag, [])
     this.hasTag = true
@@ -287,6 +290,7 @@ export class TaintRecord {
 
   /** 标记当前为污点源 */
   markSource(): void {
+    this.releaseForeignTaint()
     this.hasTag = true
     this.stampEpOwner()
     // 确保 source 节点在 DB 中存在并标记 nodeRole='source'（离线阶段 BFS 起点）
@@ -298,6 +302,7 @@ export class TaintRecord {
   propagateFrom(source: any): void {
     // 跨 entrypoint 污点拦截：外来 EP 的污点在本 EP 语境下无效，flag 也不接
     if (this.isForeignEntryPointTaint(source?._taint, getCurrentEntryPointOwnerKey())) return
+    this.releaseForeignTaint()
     const stats = getEdgeStats()
     if (stats?.ENABLED || stats?.SQLITE_ENABLED) stats?.recordEdge(source, this._owner, 'propagate')
     // 用 _taint 避免触发 getter 创建空 TaintRecord
@@ -307,6 +312,7 @@ export class TaintRecord {
 
   /** 从多个源合并污点状态（sources 元素必须是 Unit，调用方负责类型检查） */
   mergeFrom(sources: (any)[]): void {
+    this.releaseForeignTaint()
     const currentOwner = getCurrentEntryPointOwnerKey()
     // 跨 entrypoint 污点拦截：过滤外来 EP 的污点源
     const validSources = sources.filter((s: any) => !this.isForeignEntryPointTaint(s?._taint, currentOwner))
@@ -377,6 +383,19 @@ export class TaintRecord {
   private stampEpOwner(): void {
     if (this._epOwner || !this._owner) return
     this._epOwner = getCurrentEntryPointOwnerKey() ?? null
+  }
+
+  /**
+   * YASA_SHARED_SOURCE=1: before this value gets a taint, drops the taint that it got in another entry point, which is
+   * not visible in the current one. Without this, the owner stays the first entry point, and a value that entry points
+   * share (process.argv[2]) is never tainted in a later one.
+   */
+  private releaseForeignTaint(): void {
+    if (!SHARED_SOURCE || !this._epOwner || !this._owner || this.isVisibleInCurrentEp()) return
+    this._epOwner = null
+    this.hasTag = null
+    this.tagTraces = null
+    this.sanitizerTags = null
   }
 
   /**

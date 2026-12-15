@@ -637,6 +637,8 @@ class TaintChecker extends Checker {
     const callstack = finding?.callstack
     const trace = finding?.trace
     if (!Array.isArray(callstack) || !Array.isArray(trace)) return true
+    // the top-level code of a file has no call stack: there is no call that the trace could lack
+    if (process.env.YASA_JS_TOP_LEVEL === '1' && callstack.length === 0) return true
 
     const outputtableFclosIdx = new Set<number>()
     for (let i = 0; i < callstack.length; i++) {

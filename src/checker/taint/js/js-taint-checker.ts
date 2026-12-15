@@ -28,6 +28,9 @@ const LIBRARY_EXPORT_ATTRIBUTE = 'jsLibraryExport'
  *
  */
 class JsTaintChecker extends TaintChecker {
+  /** the callbacks that introduceTaintAtCallbackParams runs now, so that a callback that makes its call again stops */
+  private readonly runningCallbacks = new Set<any>()
+
   /**
    *
    * @param resultManager
@@ -283,6 +286,55 @@ class JsTaintChecker extends TaintChecker {
     const funcCallReturnValueTaintSource = this.checkerRuleConfigContent.sources?.FuncCallReturnValueTaintSource
 
     IntroduceTaint.introduceTaintAtFuncCallReturnValue(fclos, node, ret, funcCallReturnValueTaintSource)
+    this.introduceTaintAtCallbackParams(analyzer, scope, node, state)
+  }
+
+  /**
+   * The source rules FuncCallCallbackParamTaintSource: a call that matches fsig (a name without a dot matches a method
+   * of any object) gives its callback tainted parameters, so the callback runs once more with them.
+   *   callback         the position of the callback among the arguments, counted from the end when negative
+   *   params           the positions of the tainted parameters of the callback
+   *   property         the callback is this property of that argument ({ execute: ... }), optional
+   *   event            the value of the first argument (the event of an on call), optional
+   *   prefix           the start of the first argument (the "/" of a route), optional
+   *   arity            the numbers of parameters that the callback may have, optional
+   *   receiverTainted  true: only when the object of the call is tainted (a request, whose body its listeners get)
+   * @param analyzer
+   * @param scope
+   * @param node
+   * @param state
+   */
+  introduceTaintAtCallbackParams(analyzer: any, scope: any, node: any, state: any) {
+    const rules = this.checkerRuleConfigContent.sources?.FuncCallCallbackParamTaintSource
+    if (_.isEmpty(rules) || !Rules.getPreprocessReady()) return
+    const { callee } = node
+    for (const rule of rules) {
+      const path = rule.fsig.split('.')
+      const named = path.length === 1 && callee?.type === 'MemberAccess' ? callee.property : callee
+      if (!named || !Rules.matchField(named, path, path.length - 1)) continue
+      if (rule.event && node.arguments[0]?.value !== rule.event) continue
+      if (rule.prefix && !String(node.arguments[0]?.value).startsWith(rule.prefix)) continue
+      if (rule.receiverTainted && !analyzer.processInstruction(scope, callee.object, state)?.taint?.isTaintedRec) continue
+      let arg = node.arguments.at(Number(rule.callback))
+      if (rule.property)
+        arg = arg?.properties?.find((p: any) => (p.key?.name ?? p.key?.value) === rule.property)?.value
+      const callback = arg && analyzer.processInstruction(scope, arg, state)
+      const fdef = callback?.ast?.fdef
+      if (callback?.vtype !== 'fclos' || fdef?.type !== 'FunctionDefinition' || this.runningCallbacks.has(fdef)) continue
+      if (rule.arity && !rule.arity.includes(fdef.parameters.length)) continue
+      const values = fdef.parameters.map((para: any, i: number) => {
+        const value = analyzer.processInstruction(callback, para.id || para, state)
+        if (rule.params.includes(String(i))) IntroduceTaint.markTaintSource(value, { path: para, kind: TAINT_TAG_NAME_JS_TAINT })
+        return value
+      })
+      this.runningCallbacks.add(fdef)
+      try {
+        const callArgs = analyzer.buildCallArgs(fdef, values, callback)
+        analyzer.executeCall(fdef, callback, state, scope, { callArgs, callsiteNode: node })
+      } finally {
+        this.runningCallbacks.delete(fdef)
+      }
+    }
   }
 
   /**

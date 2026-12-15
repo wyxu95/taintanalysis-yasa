@@ -118,3 +118,88 @@ YASA runs), 63.7% against 61.0% without the path checks (stat, exists, lstat, re
 Missed sinks on completed cases (601): sink in node_modules 250, library-only case with the sink not reached 155
 (e.g. forEach over a parameter, methods that a constructor puts on `this`), application/cli/mcp case with sources
 marked and the sink not reached 184, no source marked 8, sink file not loaded 4.
+
+## YASA+ (2026-12-15)
+
+YASA+ is YASA with the benchmark's configuration and four fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
+`--rules benchmark --sources roles --fix top-level,shared-source,callbacks,skip-broken-files`. Stock YASA is
+`misc/pipeline-yasa.json`: the published rules, every switch off.
+
+### What it changes
+
+- **Sinks** (`--rules benchmark`): the shared list `misc/sinks.json` beside the published sinks, each function with its
+  argument positions, also under the `node:` name of its module and in the packages that re-export `fs` (fs-extra,
+  graceful-fs).
+- **Sources** (`--sources roles`): the categories of the case's roles (`misc/roles.py`) in place of the published sources.
+  The published access paths of a request stay for the category remote, each `req.x` also as `request.x`. The published
+  paths of browser storage, parsers (`JSON.parse`), databases and message queues have no category and are left out.
+- **Library mode** (`YASA_JS_LIBRARY`, above) exactly for the category export, the CLI checker exactly for commandargs.
+- **top-level** (`YASA_JS_TOP_LEVEL=1`): as published, YASA reports almost nothing in the top-level code of a file. (1) The
+  pass that marks sources runs this code in the scope of `module.exports`, where a required module is not found, so its
+  calls match no sink. (2) `verifyCallstackEdgeInvariant` drops every finding with an empty call stack, which top-level
+  code has. Both are needed.
+- **shared-source** (`YASA_SHARED_SOURCE=1`): a taint record keeps the first entry point as its owner, and a taint of
+  another entry point is invisible. So the element of a shared source, such as `process.argv[2]`, is a source in the first
+  entry point only. With the switch, a value that gets a taint drops the one of another entry point.
+- **callbacks** (source rules `FuncCallCallbackParamTaintSource`): the parameters of a callback are sources: the data of
+  `fs.readFile`, `process.stdin` and a request's body, the request of `createServer`, of a route or middleware of an
+  Express-like framework (Express, Fastify, Koa routers) and of Hapi's `server.route`, and for the role mcp the arguments
+  of a tool's handler (`tool`, `registerTool`, `setRequestHandler`, fastmcp's `addTool`). The callback runs once more with
+  tainted parameters.
+- **skip-broken-files** (`YASA_REJECTED_FILES=<file>`): as published, one file that does not parse ends the analysis of the
+  whole project. With the switch it is analysed as an empty file and counted as `rejectedFiles`.
+
+Tests: `test/javascript/test-js-source-fixes.ts`. With every switch off, `taint.sarif` and the rules are byte for byte those
+of 19316f6: on the 23 cases of the random sample with the first three fixes, and on 5 of them with the final build.
+
+### Limits
+
+- Sinks that YASA's rules cannot name: `require` and `import()` of a computed name (the rule `require` matches every call
+  of a required module's function), the methods of a `FileHandle` and of inspector's `Session`.
+- A rule without a module matches by the function's name alone: `.tool(name, handler)` of any library counts in a case
+  with the role mcp, `.readFile(...)` of any object as a file read. The whole request or argument object is tainted.
+- The published rules check every argument of `exec`, `execSync`, `spawn`, `readFileSync`, `writeFileSync` and
+  `createReadStream`, so `exec('ls', { cwd: x })` is a report in YASA and YASA+.
+- Code in `node_modules` is not analysed.
+- Some findings of stock YASA are chance hits. In ussasasa, yypsulie11 and gomeplus-h5-proxy the source `request.url`
+  matches only because YASA reads it as Egg's `this.ctx.request`; in consciousness-explorer a flow starts at a `JSON.parse`
+  that has no connection to the written path.
+
+### How the configuration was developed
+
+The configuration follows the benchmark's sink rule (SCHEMA.md) and the roles of the cases. The causes of the fixes were
+found on small programs, not on cases. Two samples of cases then showed the effect; both have packages of at most 150 source
+files, a limit of 900 s per run, 2 runs at a time, on a busy machine (times are rough).
+
+1. **Random sample**, 23 cases drawn by role (seed 20261215): 20 vulnerable with 25 sinks, 3 benign.
+
+   | configuration | found | FP | reports |
+   |---|---|---|---|
+   | stock | 4 | 0 | 19 |
+   | benchmark sinks and role sources | 7 | 2 | 63 |
+   | and top-level, shared-source, callbacks | 7 | 2 | 65 |
+
+   top-level alone lost 3 sinks, because the sources had `req.url` and not `request.url` (the chance hits above). The change
+   from this sample: each published `req.x` is a source as `request.x` too. 2 cases reach the time limit in every
+   configuration.
+
+2. **Cases chosen by a property of their code**, from source and labels, without any tool's result: 8 cases with the role
+   cli whose sink is in the top-level code of a file or in a function that it calls with `process.argv` (one version per
+   package; no more packages of this size have it), 10 cases that take data from a callback's parameter in a file with a
+   sink, 5 benign cases with either property; 23 sinks. Before it ran, the request of the frameworks and the arguments of MCP
+   handlers were added, so that the + versions of all tools have the same sources.
+
+   | fixes | found | top-level cases | callback cases | FP | reports |
+   |---|---|---|---|---|---|
+   | none | 7 | 0 | 7 | 0 | 67 |
+   | callbacks | 12 | 2 | 10 | 0 | 70 |
+   | callbacks, top-level | 14 | 4 | 10 | 0 | 74 |
+   | callbacks, shared-source | 12 | 2 | 10 | 0 | 72 |
+   | callbacks, top-level, shared-source | 14 | 4 | 10 | 0 | 75 |
+
+   5 cases reach the time limit in every configuration (nodeload-nmickuli, dustjs, chrome-devtools-mcp, i18next-fs-backend,
+   glob). Source and sink of the 14 found sinks were read: each is a real flow. These cases were chosen because they hold the
+   code that the fixes concern, so the table is no estimate of the effect on the benchmark.
+
+The rule for a fix, set before the second sample ran: it stays when it finds more and loses nothing, or when it changes
+nothing and costs no time. callbacks stays in any case, as it carries sources that the other + versions have.

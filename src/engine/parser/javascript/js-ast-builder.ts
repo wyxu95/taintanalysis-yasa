@@ -4,6 +4,7 @@
 /* eslint-disable sonarjs/cognitive-complexity */
 /* eslint-disable sonarjs/max-switch-cases */
 /* eslint-disable max-lines */
+const fs = require('fs')
 const { Parser: UastParser } = require('@ant-yasa/uast-parser-java-js')
 const { Errors } = require('../../../util/error-code')
 
@@ -628,7 +629,16 @@ function parseSingleFile(code: string, options?: any): any {
   if (filepath && filepath.endsWith('.json')) {
     code = `module.exports = ${code}`
   }
-  return parseJS(code, options)
+  const rejectedFiles = process.env.YASA_REJECTED_FILES
+  if (!rejectedFiles) return parseJS(code, options)
+  // YASA_REJECTED_FILES=<file>: a file that does not parse is analysed as an empty one and its path is written to <file>;
+  // without it, one such file ends the analysis of the whole project
+  try {
+    return parseJS(code, options)
+  } catch (e) {
+    fs.appendFileSync(rejectedFiles, `${filepath}\n`)
+    return parseJS('', options)
+  }
 }
 
 /**

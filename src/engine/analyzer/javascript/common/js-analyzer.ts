@@ -53,6 +53,9 @@ const config = require('../../../../config')
  *
  */
 class JsAnalyzer extends Analyzer {
+  /** the module scope of each file's AST, for fileEntryPointScope */
+  private readonly moduleScopes = new Map<any, any>()
+
   protected override readonly callSummaryLanguagePolicy: CallSummaryLanguagePolicy = jsCallSummaryPolicy
 
   /**
@@ -255,7 +258,7 @@ class JsAnalyzer extends Analyzer {
                     this.checkerManager.checkAtSymbolInterpretOfEntryPointBefore(this, null, null, null, null)
                   },
                   execute: () => {
-                    this.processCompileUnit(entryPoint.scopeVal, entryPoint.entryPointSymVal?.ast?.node, fileState)
+                    this.processCompileUnit(this.fileEntryPointScope(entryPoint), entryPoint.entryPointSymVal?.ast?.node, fileState)
                   },
                   after: () => {
                     this.checkerManager.checkAtSymbolInterpretOfEntryPointAfter(this, null, null, null, null)
@@ -403,6 +406,7 @@ class JsAnalyzer extends Analyzer {
     // value specifies what module exports, closure specifies module closure
     const modClos = this.initModuleScope(ast, filename)
     this.topScope.context.modules.members.set(filename, modClos.getFieldValue('module.exports'))
+    this.moduleScopes.set(ast, modClos)
     m = this.processModuleDirect(ast, filename, modClos)
     if (m && typeof m !== 'undefined' && typeof m === 'object') {
       m.ast = ast
@@ -410,6 +414,17 @@ class JsAnalyzer extends Analyzer {
       this.fileManager[filename] = { uuid: m.uuid, astNode: m.ast.node }
     }
     return m
+  }
+
+  /**
+   * The scope that the top-level code of a file entry point runs in. A file entry point holds the value that the module
+   * exports, where the module's variables and require are not found, so a call of a required module matches no sink;
+   * with YASA_JS_TOP_LEVEL=1 the code runs in the module's own scope.
+   * @param entryPoint
+   */
+  protected fileEntryPointScope(entryPoint: any): any {
+    const moduleScope = this.moduleScopes.get(entryPoint.entryPointSymVal?.ast?.node)
+    return (process.env.YASA_JS_TOP_LEVEL === '1' && moduleScope) || entryPoint.scopeVal
   }
 
   /**

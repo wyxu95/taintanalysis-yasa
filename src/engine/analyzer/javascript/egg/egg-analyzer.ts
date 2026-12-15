@@ -201,7 +201,7 @@ class EggAnalyzer extends JsAnalyzer {
                       this.checkerManager.checkAtSymbolInterpretOfEntryPointBefore(this, null, null, null, null)
                     },
                     execute: () => {
-                      this.processCompileUnit(entryPoint.scopeVal, entryPoint.entryPointSymVal?.ast?.node, fileState)
+                      this.processCompileUnit(this.fileEntryPointScope(entryPoint), entryPoint.entryPointSymVal?.ast?.node, fileState)
                     },
                     after: () => {
                       this.checkerManager.checkAtSymbolInterpretOfEntryPointAfter(this, null, null, null, null)
