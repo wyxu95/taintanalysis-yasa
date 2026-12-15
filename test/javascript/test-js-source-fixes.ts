@@ -1,6 +1,6 @@
 /**
- * The switches of the benchmark's YASA+: YASA_JS_TOP_LEVEL, YASA_SHARED_SOURCE, YASA_REJECTED_FILES and the source rules
- * FuncCallCallbackParamTaintSource. Each program runs with and without its switch; the number is the files with a finding.
+ * The switches of the benchmark's YASA+: YASA_JS_TOP_LEVEL, YASA_SHARED_SOURCE, YASA_REJECTED_FILES, YASA_PROMISIFY and the
+ * source rules FuncCallCallbackParamTaintSource and NewExprArgTaintSource. Each program runs with and without its switch; the number is the files with a finding.
  *   npx mocha --require tsx/cjs test/javascript/test-js-source-fixes.ts
  */
 import { spawnSync } from 'child_process'
@@ -22,7 +22,7 @@ const CALLBACKS = [
   { fsig: 'route', callback: '0', property: 'handler', params: ['0'] },
 ]
 
-function filesWithFinding(files: string[], env: Record<string, string>, callbacks: object[] = []): number {
+function filesWithFinding(files: string[], env: Record<string, string>, callbacks: object[] = [], constructors: object[] = []): number {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yasa-fixes-'))
   try {
     fs.mkdirSync(`${dir}/p`)
@@ -32,6 +32,7 @@ function filesWithFinding(files: string[], env: Record<string, string>, callback
       sources: {
         TaintSource: ['process.argv', 'process.stdin'].map((p) => ({ path: p, ...ALL })),
         FuncCallCallbackParamTaintSource: callbacks,
+        NewExprArgTaintSource: constructors,
       },
       sinks: { FuncCallTaintSink: [{ args: ['0'], attribute: 'Test', fsig: 'child_process.exec' }] },
     }
@@ -40,7 +41,7 @@ function filesWithFinding(files: string[], env: Record<string, string>, callback
     args.push('--checkerIds', 'taint_flow_js_input', '--ruleConfigFile', `${dir}/rules.json`, '--report', `${dir}/o`)
     const run = spawnSync(process.execPath, args, {
       cwd: ROOT,
-      env: { ...process.env, YASA_JS_TOP_LEVEL: '0', YASA_SHARED_SOURCE: '0', YASA_JS_LIBRARY: '0', ...env },
+      env: { ...process.env, YASA_JS_TOP_LEVEL: '0', YASA_SHARED_SOURCE: '0', YASA_JS_LIBRARY: '0', YASA_PROMISIFY: '0', ...env },
     })
     assert(fs.existsSync(`${dir}/o/scan_summary.json`), String(run.stderr))
     if (!fs.existsSync(`${dir}/o/report.sarif`)) return 0
@@ -103,6 +104,31 @@ describe('source fixes of YASA+', function () {
   it('callback parameters: a callback that makes its call again ends', () => {
     const body = "fs.readFile('a', function next(err, d) { cp.exec(d); fs.readFile(d, next); });"
     assert.equal(filesWithFinding([inFunction(body)], {}, CALLBACKS), 1)
+  })
+
+  for (const [name, value] of [
+    ['an array', '[process.argv[2]].forEach((x) => { cp.exec(x); });'],
+    ['a promise', 'Promise.resolve(process.argv[2]).then((x) => x).then((x) => { cp.exec(x); });'],
+  ])
+    it(`callback parameters: the callback of a method of ${name} with a tainted value`, () => {
+      const rules = ['forEach', 'then'].map((fsig) => ({ fsig, receiverTainted: true, callback: '0', params: ['0'] }))
+      assert.equal(filesWithFinding([inFunction(value)], {}), 0)
+      assert.equal(filesWithFinding([inFunction(value)], {}, rules), 1)
+      assert.equal(filesWithFinding([inFunction(value.replace('process.argv[2]', "'x'"))], {}, rules), 0)
+    })
+
+  it('NewExprArgTaintSource: new URL of a tainted argument', () => {
+    const body = (a: string) => inFunction(`cp.exec(new URL(${a}).pathname);`)
+    assert.equal(filesWithFinding([body('process.argv[2]')], {}), 0)
+    assert.equal(filesWithFinding([body('process.argv[2]')], {}, [], [{ fsig: 'URL' }]), 1)
+    assert.equal(filesWithFinding([body("'http://x'")], {}, [], [{ fsig: 'URL' }]), 0)
+  })
+
+  it('YASA_PROMISIFY: util.promisify of a sink', () => {
+    const body = (f: string) => inFunction(`const e = require('util').promisify(${f}); e(process.argv[2]);`)
+    assert.equal(filesWithFinding([body('cp.exec')], {}), 0)
+    assert.equal(filesWithFinding([body('cp.exec')], { YASA_PROMISIFY: '1' }), 1)
+    assert.equal(filesWithFinding([body('fs.stat')], { YASA_PROMISIFY: '1' }), 0)
   })
 
   it('YASA_REJECTED_FILES: a file that does not parse is left out, and the others are analysed', () => {

@@ -151,6 +151,15 @@ of a third-party package beside those of YASA's own rules (the user's decision, 
   request of a route or middleware of Express, the context of a middleware of Koa, and for the role mcp the arguments of a
   tool's handler (`tool`, `registerTool`, `setRequestHandler`, fastmcp's `addTool`), each when the project imports the
   package. The callback runs once more with tainted parameters.
+- **natives** (2026-12-15; `YASA_PROMISIFY=1` and source rules): native functions of which YASA has no model. Checked with one
+  small program for each of 144 functions of the language and of Node.js, written from their documentation: `process.argv[2]`
+  goes through the function to `exec`. YASA+ has 108 of them without this fix and 127 with it; none of 7 programs without a
+  flow is reported. New are the callbacks of array, Map and Set methods (`forEach`, `map`, `filter`, `find`, `some`,
+  `reduce`, ...) and of `then`, `readline` (`line`, `question`), the stream of `fs.createReadStream`, `new URL`, and
+  `util.promisify(f)`, which is the sink or source that `f` is. The 17 that stay open: `for await` over stdin, writes into and
+  pipes to a stream, an event emitter's `emit`, the callbacks of `zlib`, the arguments of `setTimeout` and
+  `process.nextTick`, generators, `bind`, `catch`, `new Map([...])`, `[...new Set()]`, `StringDecoder`, `Object.keys`,
+  `unshift` and `String.raw`.
 - **skip-broken-files** (`YASA_REJECTED_FILES=<file>`): as published, one file that does not parse ends the analysis of the
   whole project. With the switch it is analysed as an empty file and counted as `rejectedFiles`.
 

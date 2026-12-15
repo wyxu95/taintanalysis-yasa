@@ -286,7 +286,16 @@ class JsTaintChecker extends TaintChecker {
     const funcCallReturnValueTaintSource = this.checkerRuleConfigContent.sources?.FuncCallReturnValueTaintSource
 
     IntroduceTaint.introduceTaintAtFuncCallReturnValue(fclos, node, ret, funcCallReturnValueTaintSource)
-    this.introduceTaintAtCallbackParams(analyzer, scope, node, state)
+    if (process.env.YASA_PROMISIFY === '1') {
+      const native = fclos?.getMisc?.('promisified')
+      if (native && funcCallReturnValueTaintSource?.some((rule: any) => rule.fsig === native.split('.').pop()))
+        IntroduceTaint.markTaintSource(ret, { path: node, kind: TAINT_TAG_NAME_JS_TAINT })
+      if (/^(node:)?util(\.default)?\.promisify$/.test(QidUnifyUtil.qidUnifyByRemoveAngleAndPrefix(fclos?.qid ?? ''))) {
+        const name = QidUnifyUtil.qidUnifyByRemoveAngleAndPrefix(info.callInfo?.callArgs?.args?.[0]?.value?.qid ?? '')
+        if (name) ret.setMisc('promisified', name.replace('.default.', '.'))
+      }
+    }
+    this.introduceTaintAtCallbackParams(analyzer, scope, node, state, info.callInfo?.callArgs?.receiver)
   }
 
   /**
@@ -303,8 +312,9 @@ class JsTaintChecker extends TaintChecker {
    * @param scope
    * @param node
    * @param state
+   * @param receiver the object of the call
    */
-  introduceTaintAtCallbackParams(analyzer: any, scope: any, node: any, state: any) {
+  introduceTaintAtCallbackParams(analyzer: any, scope: any, node: any, state: any, receiver: any) {
     const rules = this.checkerRuleConfigContent.sources?.FuncCallCallbackParamTaintSource
     if (_.isEmpty(rules) || !Rules.getPreprocessReady()) return
     const { callee } = node
@@ -314,7 +324,7 @@ class JsTaintChecker extends TaintChecker {
       if (!named || !Rules.matchField(named, path, path.length - 1)) continue
       if (rule.event && node.arguments[0]?.value !== rule.event) continue
       if (rule.prefix && !String(node.arguments[0]?.value).startsWith(rule.prefix)) continue
-      if (rule.receiverTainted && !analyzer.processInstruction(scope, callee.object, state)?.taint?.isTaintedRec) continue
+      if (rule.receiverTainted && !receiver?.taint?.isTaintedRec) continue
       let arg = node.arguments.at(Number(rule.callback))
       if (rule.property)
         arg = arg?.properties?.find((p: any) => (p.key?.name ?? p.key?.value) === rule.property)?.value
@@ -349,8 +359,15 @@ class JsTaintChecker extends TaintChecker {
     if (config.analyzer !== 'JavaScriptAnalyzer') {
       return
     }
-    const { fclos } = info
+    const { fclos, ret } = info
     const callInfo = getOrBuildCallInfo(info)
+    // the source rules NewExprArgTaintSource: an object that a constructor of this name makes from a tainted argument
+    const constructors = this.checkerRuleConfigContent.sources?.NewExprArgTaintSource
+    if (
+      constructors?.some((rule: any) => Rules.matchField(node.callee, rule.fsig.split('.'), rule.fsig.split('.').length - 1)) &&
+      info.callInfo?.callArgs?.args?.some((a: any) => a.value?.taint?.isTaintedRec)
+    )
+      IntroduceTaint.markTaintSource(ret, { path: node, kind: TAINT_TAG_NAME_JS_TAINT })
     this.checkSinkAtFunctionCall(node, fclos, callInfo, state)
     this.checkByFieldMatch(node, fclos, callInfo, scope, state)
   }
@@ -385,6 +402,9 @@ class JsTaintChecker extends TaintChecker {
 
     let rule = matchSinkAtFuncCall(node, fclos, rules, callInfo)
     rule = rule.length > 0 ? rule[0] : null
+    // YASA_PROMISIFY=1: util.promisify(f) is the sink that f is
+    const promisified = fclos?.getMisc?.('promisified')
+    if (!rule && promisified) rule = rules.find((r: any) => r.fsig === promisified) ?? null
 
     if (rule) {
       const args = Rules.prepareArgs(callInfo, fclos, rule)
