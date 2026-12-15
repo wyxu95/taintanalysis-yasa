@@ -126,14 +126,15 @@ marked and the sink not reached 184, no source marked 8, sink file not loaded 4.
 ## YASA+ (2026-12-15)
 
 YASA+ is YASA with the benchmark's configuration and four fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
-`--rules benchmark --sources roles --fix top-level,shared-source,callbacks,skip-broken-files`. Stock YASA is
+`--rules benchmark --sources roles --fix top-level,shared-source,callbacks,skip-broken-files`. It has no source and no sink
+of a third-party package beside those of YASA's own rules (the user's decision, 2026-12-15); the wrapper's option
+`--packages listed` adds those of `misc/packages.json`. Stock YASA is
 `misc/pipeline-yasa.json`: the published rules, every switch off.
 
 ### What it changes
 
 - **Sinks** (`--rules benchmark`): the shared list `misc/sinks.json` beside the published sinks, each function with its
-  argument positions, also under the `node:` name of its module and in the packages that re-export `fs` (fs-extra,
-  graceful-fs).
+  argument positions, also under the `node:` name of its module; with `--packages listed` also in fs-extra and graceful-fs.
 - **Sources** (`--sources roles`): the categories of the case's roles (`misc/roles.py`) in place of the published sources.
   The published access paths of a request stay for the category remote, each `req.x` also as `request.x`. The published
   paths of browser storage, parsers (`JSON.parse`), databases and message queues have no category and are left out.
@@ -146,10 +147,10 @@ YASA+ is YASA with the benchmark's configuration and four fixes: `misc/pipeline-
   another entry point is invisible. So the element of a shared source, such as `process.argv[2]`, is a source in the first
   entry point only. With the switch, a value that gets a taint drops the one of another entry point.
 - **callbacks** (source rules `FuncCallCallbackParamTaintSource`): the parameters of a callback are sources: the data of
-  `fs.readFile`, `process.stdin` and a request's body, the request of `createServer`, of a route or middleware of an
-  Express-like framework (Express, Fastify, Koa routers) and of Hapi's `server.route`, and for the role mcp the arguments
-  of a tool's handler (`tool`, `registerTool`, `setRequestHandler`, fastmcp's `addTool`). The callback runs once more with
-  tainted parameters.
+  `fs.readFile`, `process.stdin` and a request's body, and the request of `createServer`. With `--packages listed` also the
+  request of a route or middleware of Express, the context of a middleware of Koa, and for the role mcp the arguments of a
+  tool's handler (`tool`, `registerTool`, `setRequestHandler`, fastmcp's `addTool`), each when the project imports the
+  package. The callback runs once more with tainted parameters.
 - **skip-broken-files** (`YASA_REJECTED_FILES=<file>`): as published, one file that does not parse ends the analysis of the
   whole project. With the switch it is analysed as an empty file and counted as `rejectedFiles`.
 
@@ -160,8 +161,9 @@ of 19316f6: on the 23 cases of the random sample with the first three fixes, and
 
 - Sinks that YASA's rules cannot name: `require` and `import()` of a computed name (the rule `require` matches every call
   of a required module's function), the methods of a `FileHandle` and of inspector's `Session`.
-- A rule without a module matches by the function's name alone: `.tool(name, handler)` of any library counts in a case
-  with the role mcp, `.readFile(...)` of any object as a file read. The whole request or argument object is tainted.
+- A rule without a module matches by the function's name alone: `.readFile(...)` of any object counts as a file read, so
+  also the one of fs-extra, and with `--packages listed` `.tool(name, handler)` of any object in a project that imports the
+  MCP SDK. The whole request or argument object is tainted.
 - The published rules check every argument of `exec`, `execSync`, `spawn`, `readFileSync`, `writeFileSync` and
   `createReadStream`, so `exec('ls', { cwd: x })` is a report in YASA and YASA+.
 - Code in `node_modules` is not analysed.
@@ -169,27 +171,23 @@ of 19316f6: on the 23 cases of the random sample with the first three fixes, and
   matches only because YASA reads it as Egg's `this.ctx.request`; in consciousness-explorer a flow starts at a `JSON.parse`
   that has no connection to the written path.
 
-### Sources of actions and extensions
+### Sources of VS Code extensions
 
-The sources of the roles `action` and `extension` are the tables `ghaction` and `vsplugin` of
-`analyzers/jelly-taint/docs/sources-and-sinks.md`, the same in all + versions (the user's decision, 2026-12-15). They were
-written from these tables. YASA names a value by the calls and properties that it comes from, such as
-`vscode.workspace.getConfiguration(x).inspect(y).workspaceValue`, so the paths of the rules reach single fields: of the
-event payload, of Octokit's responses, of `inspect`, of a document and of a Uri. `getInput`, `getMultilineInput` and
-`getExecOutput` match by their name. The parameter of a document listener and of `registerUriHandler({handleUri})` comes from a
-callback rule.
+The sources of the role `extension` are the table `vsplugin` of `analyzers/jelly-taint/docs/sources-and-sinks.md`, the same
+in all + versions (the user's decision, 2026-12-15). They were written from this table. YASA names a value by the calls and
+properties that it comes from, such as `vscode.workspace.getConfiguration(x).inspect(y).workspaceValue`, so the paths of the
+rules reach single fields. The parameter of a document listener and of `registerUriHandler({handleUri})` comes from a callback
+rule. For the role `action`, the inputs and the fields of the event payload are in `--packages listed`.
 
-Test: 65 small programs, JavaScript and TypeScript, one file each: 46 pass a source to `exec`, 19 another value, such as
-`payload.number` or `inspect(key).globalValue`. YASA+ finds 43 of the 46 and reports 2 of the 19; with the rules before this
-change it was 23 and 6.
-
-What YASA expresses differently from the tables:
+Test of both roles: 65 small programs, JavaScript and TypeScript, one file each: 46 pass a source to `exec`, 19 another value,
+such as `inspect(key).globalValue`. Rules for the two tables found 43 of the 46 and reported 2 of the 19; with the rules
+before, it was 23 and 6. Of the 43, the 7 from `getExecOutput` and the Octokit responses have no rule any more.
 
 | Source | YASA+ | Reason |
 | --- | --- | --- |
 | the document of `onDidOpenTextDocument` and `onDidSaveTextDocument`, the event of `onDidChangeTextDocument`, the Uri of `handleUri` | the whole parameter, so also `languageId` or `scheme` | a callback rule marks a parameter, not its properties |
 | `registerUriHandler(handler)` with an object from a variable or an instance of a class | no source | the rule reads `handleUri` from the object literal of the call |
-| `commits.forEach((c) => c.message)` | no flow; `for (const c of commits)` and `commits[0]` have it | YASA gives the callback of an array method no value of the array |
+| `commits.forEach((c) => c.message)` (`--packages listed`) | no flow; `for (const c of commits)` and `commits[0]` have it | YASA gives the callback of an array method no value of the array |
 | another field of an object, read in the same module as a source field | can be reported | YASA takes the taint of a property for its object when a module's value is shared |
 
 ### How the configuration was developed
