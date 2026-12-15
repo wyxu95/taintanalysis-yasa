@@ -205,5 +205,15 @@ files, a limit of 900 s per run, 2 runs at a time, on a busy machine (times are 
    glob). Source and sink of the 14 found sinks were read: each is a real flow. These cases were chosen because they hold the
    code that the fixes concern, so the table is no estimate of the effect on the benchmark.
 
+3. **Final configuration.** The random sample again, after the sources of `request.x`, of the frameworks and of MCP: 7 of 25
+   sinks with callbacks alone and with all fixes, 2 FP, 63 and 65 reports, the same sinks as before. And the 13 cases of the
+   earlier runs that ended because a file did not parse, with all four fixes: no case ends with an error any more (12 finish,
+   1 reaches the time limit), 1 of their 13 sinks is found (syntax-error), no FP.
+   - The 10 versions of claude-code finish, but the file that does not parse is `cli.js`, the program itself, and their 11
+     sinks lie in it. 7 of them have no analysed file left; 1.0.3, 1.0.19 and 1.0.38 count as analysed for one or two
+     other files, although the file with the sink is not.
+   - In getcityapi, syntax-error and yargs-parser a library file, test files or a build file do not parse, and no sink lies
+     in them.
+
 The rule for a fix, set before the second sample ran: it stays when it finds more and loses nothing, or when it changes
 nothing and costs no time. callbacks stays in any case, as it carries sources that the other + versions have.
