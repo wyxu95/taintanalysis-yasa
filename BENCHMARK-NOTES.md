@@ -169,6 +169,29 @@ of 19316f6: on the 23 cases of the random sample with the first three fixes, and
   matches only because YASA reads it as Egg's `this.ctx.request`; in consciousness-explorer a flow starts at a `JSON.parse`
   that has no connection to the written path.
 
+### Sources of actions and extensions
+
+The sources of the roles `action` and `extension` are the tables `ghaction` and `vsplugin` of
+`analyzers/jelly-taint/docs/sources-and-sinks.md`, the same in all + versions (the user's decision, 2026-12-15). They were
+written from these tables. YASA names a value by the calls and properties that it comes from, such as
+`vscode.workspace.getConfiguration(x).inspect(y).workspaceValue`, so the paths of the rules reach single fields: of the
+event payload, of Octokit's responses, of `inspect`, of a document and of a Uri. `getInput`, `getMultilineInput` and
+`getExecOutput` match by their name. The parameter of a document listener and of `registerUriHandler({handleUri})` comes from a
+callback rule.
+
+Test: 65 small programs, JavaScript and TypeScript, one file each: 46 pass a source to `exec`, 19 another value, such as
+`payload.number` or `inspect(key).globalValue`. YASA+ finds 43 of the 46 and reports 2 of the 19; with the rules before this
+change it was 23 and 6.
+
+What YASA expresses differently from the tables:
+
+| Source | YASA+ | Reason |
+| --- | --- | --- |
+| the document of `onDidOpenTextDocument` and `onDidSaveTextDocument`, the event of `onDidChangeTextDocument`, the Uri of `handleUri` | the whole parameter, so also `languageId` or `scheme` | a callback rule marks a parameter, not its properties |
+| `registerUriHandler(handler)` with an object from a variable or an instance of a class | no source | the rule reads `handleUri` from the object literal of the call |
+| `commits.forEach((c) => c.message)` | no flow; `for (const c of commits)` and `commits[0]` have it | YASA gives the callback of an array method no value of the array |
+| another field of an object, read in the same module as a source field | can be reported | YASA takes the taint of a property for its object when a module's value is shared |
+
 ### How the configuration was developed
 
 The configuration follows the benchmark's sink rule (SCHEMA.md) and the roles of the cases. The causes of the fixes were
