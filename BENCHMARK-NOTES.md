@@ -125,8 +125,9 @@ marked and the sink not reached 184, no source marked 8, sink file not loaded 4.
 
 ## YASA+ (2026-12-15)
 
-YASA+ is YASA with the benchmark's configuration and four fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
-`--rules benchmark --sources roles --fix top-level,shared-source,callbacks,skip-broken-files`. It has no source and no sink
+YASA+ is YASA with the benchmark's configuration and five fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
+`--rules benchmark --sources roles --fix top-level,shared-source,callbacks,natives,skip-broken-files`.
+It has no source and no sink
 of a third-party package beside those of YASA's own rules (the user's decision, 2026-12-15); the wrapper's option
 `--packages listed` adds those of `misc/packages.json`. Stock YASA is
 `misc/pipeline-yasa.json`: the published rules, every switch off.
@@ -244,6 +245,12 @@ files, a limit of 900 s per run, 2 runs at a time, on a busy machine (times are 
      other files, although the file with the sink is not.
    - In getcityapi, syntax-error and yargs-parser a library file, test files or a build file do not parse, and no sink lies
      in them.
+
+4. **Without third-party packages, and natives.** The 42 cases of the two samples (900 s), without our package rules: 15 of 44
+   sinks, 2 FP, 7 timeouts. With the fix natives the same 15 sinks, 2 FP and 7 timeouts, in 137.4 minutes instead of 136.8.
+   One report is new, a file read in the callback of `forEach` over an array from `request.url` (gomeplus-h5-proxy), and is
+   a real flow. i18next-fs-backend runs out of time in both; the two reports of its unfinished run are there only without
+   the fix. The fix went in because it adds no FP, no timeout and no time, not for a higher recall on these cases.
 
 The rule for a fix, set before the second sample ran: it stays when it finds more and loses nothing, or when it changes
 nothing and costs no time. callbacks stays in any case, as it carries sources that the other + versions have.
