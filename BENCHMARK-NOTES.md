@@ -125,8 +125,8 @@ marked and the sink not reached 184, no source marked 8, sink file not loaded 4.
 
 ## YASA+ (2026-12-15)
 
-YASA+ is YASA with the benchmark's configuration and five fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
-`--rules benchmark --sources roles --fix top-level,shared-source,callbacks,natives,skip-broken-files`.
+YASA+ is YASA with the benchmark's configuration and four fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
+`--rules benchmark --sources roles --fix top-level,callbacks,natives,skip-broken-files`.
 It has no source and no sink
 of a third-party package beside those of YASA's own rules (the user's decision, 2026-12-15); the wrapper's option
 `--packages listed` adds those of `misc/packages.json`. Stock YASA is
@@ -144,7 +144,8 @@ of a third-party package beside those of YASA's own rules (the user's decision, 
   pass that marks sources runs this code in the scope of `module.exports`, where a required module is not found, so its
   calls match no sink. (2) `verifyCallstackEdgeInvariant` drops every finding with an empty call stack, which top-level
   code has. Both are needed.
-- **shared-source** (`YASA_SHARED_SOURCE=1`): a taint record keeps the first entry point as its owner, and a taint of
+- **shared-source** (`YASA_SHARED_SOURCE=1`), out of YASA+ since 2026-12-16: the + versions leave the data flow of a tool as it
+  is (the user's decision), and this fix changes which entry points see a taint. The switch stays, off. What it does: a taint record keeps the first entry point as its owner, and a taint of
   another entry point is invisible. So the element of a shared source, such as `process.argv[2]`, is a source in the first
   entry point only. With the switch, a value that gets a taint drops the one of another entry point.
 - **callbacks** (source rules `FuncCallCallbackParamTaintSource`): the parameters of a callback are sources: the data of
