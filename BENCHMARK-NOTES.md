@@ -128,9 +128,10 @@ marked and the sink not reached 184, no source marked 8, sink file not loaded 4.
 YASA+ is YASA with the benchmark's configuration and six fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
 `--rules benchmark --sources roles --fix top-level,shared-source,callbacks,natives,
 compiled-names,skip-broken-files`.
-It has no source and no sink
-of a third-party package beside those of YASA's own rules (the user's decision, 2026-12-15); the wrapper's option
-`--packages listed` adds those of `misc/packages.json`. Stock YASA is
+Of third-party packages it has
+the sources and sinks of YASA's own rules and, for the roles mcp and action, the sources of the MCP SDK, fastmcp,
+@actions/core and @actions/github (the entries `+` of `misc/packages.json`; the user's decision, 2026-12-16). The wrapper's
+option `--packages listed` adds the entries `++`: Express, Koa, fs-extra and graceful-fs. Stock YASA is
 `misc/pipeline-yasa.json`: the published rules, every switch off.
 
 ### What it changes
@@ -145,21 +146,23 @@ of a third-party package beside those of YASA's own rules (the user's decision, 
   pass that marks sources runs this code in the scope of `module.exports`, where a required module is not found, so its
   calls match no sink. (2) `verifyCallstackEdgeInvariant` drops every finding with an empty call stack, which top-level
   code has. Both are needed.
-- **shared-source** (`YASA_SHARED_SOURCE=1`; in YASA+ for the runs of 2026-12-16, the user reviews it later, as it changes which
-  entry points see a taint): a taint record keeps the first entry point as its owner, and a taint of
+- **shared-source** (`YASA_SHARED_SOURCE=1`; the user's decision, 2026-12-16): a taint record keeps the first entry point as its owner, and a taint of
   another entry point is invisible. So the element of a shared source, such as `process.argv[2]`, is a source in the first
   entry point only. With the switch, a value that gets a taint drops the one of another entry point.
 - **callbacks** (source rules `FuncCallCallbackParamTaintSource`): the parameters of a callback are sources: the data of
-  `fs.readFile`, `process.stdin` and a request's body, and the request of `createServer`. With `--packages listed` also the
-  request of a route or middleware of Express, the context of a middleware of Koa, and for the role mcp the arguments of a
-  tool's handler (`tool`, `registerTool`, `setRequestHandler`, fastmcp's `addTool`), each when the project imports the
-  package. The callback runs once more with tainted parameters.
+  `fs.readFile`, `process.stdin` and a request's body, the request of `createServer`, and for the role mcp the arguments
+  of a tool's handler (`tool`, `registerTool`, `setRequestHandler`, fastmcp's `addTool`). With `--packages listed` also the
+  request of a route or middleware of Express and the context of a middleware of Koa. The rules of a package are there when
+  the project imports it. The callback runs once more with tainted parameters.
 - **natives** (2026-12-15; `YASA_PROMISIFY=1` and source rules): native functions of which YASA has no model. Checked with one
   small program for each of 144 functions of the language and of Node.js, written from their documentation: `process.argv[2]`
-  goes through the function to `exec`. YASA+ has 108 of them without this fix and 127 with it; none of 7 programs without a
-  flow is reported. New are the callbacks of array, Map and Set methods (`forEach`, `map`, `filter`, `find`, `some`,
-  `reduce`, ...) and of `then`, `readline` (`line`, `question`), the stream of `fs.createReadStream`, `new URL`, and
-  `util.promisify(f)`, which is the sink or source that `f` is. The 17 that stay open: `for await` over stdin, writes into and
+  goes through the function to `exec`. YASA+ has 108 of them without this fix and 121 with it; none of 7 programs without a
+  flow is reported. New are the callbacks of `then` and of `readline` (`line`, `question`), the stream of
+  `fs.createReadStream`, `new URL`, and `util.promisify(f)`, which is the sink or source that `f` is. The callbacks of array,
+  Map and Set methods (`forEach`, `map`, `filter`, `some`, `reduce`, ...) are as in stock YASA since 2026-12-16 (the user's
+  decision): their rules, in YASA+ from 2026-12-15 on, gave 6 more of the 144 programs, and tainted a whole element for one
+  tainted property, so `[{ a: 'safe', b: x }].forEach((o) => exec(o.a))` was a report. The 23 that stay open: these
+  callbacks (6), `for await` over stdin, writes into and
   pipes to a stream, an event emitter's `emit`, the callbacks of `zlib`, the arguments of `setTimeout` and
   `process.nextTick`, generators, `bind`, `catch`, `new Map([...])`, `[...new Set()]`, `StringDecoder`, `Object.keys`,
   `unshift` and `String.raw`.
@@ -181,7 +184,7 @@ of 19316f6: on the 23 cases of the random sample with the first three fixes, and
 - Sinks that YASA's rules cannot name: `require` and `import()` of a computed name (the rule `require` matches every call
   of a required module's function), the methods of a `FileHandle` and of inspector's `Session`.
 - A rule without a module matches by the function's name alone: `.readFile(...)` of any object counts as a file read, so
-  also the one of fs-extra, and with `--packages listed` `.tool(name, handler)` of any object in a project that imports the
+  also the one of fs-extra, and for the role mcp `.tool(name, handler)` of any object in a project that imports the
   MCP SDK. The whole request or argument object is tainted.
 - The published rules check every argument of `exec`, `execSync`, `spawn`, `readFileSync`, `writeFileSync` and
   `createReadStream`, so `exec('ls', { cwd: x })` is a report in YASA and YASA+.
@@ -196,7 +199,7 @@ The sources of the role `extension` are the table `vsplugin` of `analyzers/jelly
 in all + versions (the user's decision, 2026-12-15). They were written from this table. YASA names a value by the calls and
 properties that it comes from, such as `vscode.workspace.getConfiguration(x).inspect(y).workspaceValue`, so the paths of the
 rules reach single fields. The parameter of a document listener and of `registerUriHandler({handleUri})` comes from a callback
-rule. For the role `action`, the inputs and the fields of the event payload are in `--packages listed`.
+rule. For the role `action`, the inputs and the fields of the event payload are the entries of `misc/packages.json`.
 
 Test of both roles: 65 small programs, JavaScript and TypeScript, one file each: 46 pass a source to `exec`, 19 another value,
 such as `inspect(key).globalValue`. Rules for the two tables found 43 of the 46 and reported 2 of the 19; with the rules
@@ -206,7 +209,7 @@ before, it was 23 and 6. Of the 43, the 7 from `getExecOutput` and the Octokit r
 | --- | --- | --- |
 | the document of `onDidOpenTextDocument` and `onDidSaveTextDocument`, the event of `onDidChangeTextDocument`, the Uri of `handleUri` | the whole parameter, so also `languageId` or `scheme` | a callback rule marks a parameter, not its properties |
 | `registerUriHandler(handler)` with an object from a variable or an instance of a class | no source | the rule reads `handleUri` from the object literal of the call |
-| `commits.forEach((c) => c.message)` (`--packages listed`) | no flow; `for (const c of commits)` and `commits[0]` have it | YASA gives the callback of an array method no value of the array |
+| `commits.forEach((c) => c.message)` | no flow; `for (const c of commits)` and `commits[0]` have it | YASA gives the callback of an array method no value of the array |
 | another field of an object, read in the same module as a source field | can be reported | YASA takes the taint of a property for its object when a module's value is shared |
 
 ### How the configuration was developed
@@ -260,6 +263,7 @@ files, a limit of 900 s per run, 2 runs at a time, on a busy machine (times are 
    One report is new, a file read in the callback of `forEach` over an array from `request.url` (gomeplus-h5-proxy), and is
    a real flow. i18next-fs-backend runs out of time in both; the two reports of its unfinished run are there only without
    the fix. The fix went in because it adds no FP, no timeout and no time, not for a higher recall on these cases.
+   This was with the rules for the callbacks of array methods, which the one new report needs.
 
 The rule for a fix, set before the second sample ran: it stays when it finds more and loses nothing, or when it changes
 nothing and costs no time. callbacks stays in any case, as it carries sources that the other + versions have.
