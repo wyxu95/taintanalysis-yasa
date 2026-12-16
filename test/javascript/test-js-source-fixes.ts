@@ -1,5 +1,5 @@
 /**
- * The switches of the benchmark's YASA+: YASA_JS_TOP_LEVEL, YASA_SHARED_SOURCE, YASA_REJECTED_FILES, YASA_PROMISIFY and the
+ * The switches of the benchmark's YASA+: YASA_JS_TOP_LEVEL, YASA_SHARED_SOURCE, YASA_REJECTED_FILES, YASA_PROMISIFY, YASA_COMPILED_NAMES and the
  * source rules FuncCallCallbackParamTaintSource and NewExprArgTaintSource. Each program runs with and without its switch; the number is the files with a finding.
  *   npx mocha --require tsx/cjs test/javascript/test-js-source-fixes.ts
  */
@@ -41,7 +41,7 @@ function filesWithFinding(files: string[], env: Record<string, string>, callback
     args.push('--checkerIds', 'taint_flow_js_input', '--ruleConfigFile', `${dir}/rules.json`, '--report', `${dir}/o`)
     const run = spawnSync(process.execPath, args, {
       cwd: ROOT,
-      env: { ...process.env, YASA_JS_TOP_LEVEL: '0', YASA_SHARED_SOURCE: '0', YASA_JS_LIBRARY: '0', YASA_PROMISIFY: '0', ...env },
+      env: { ...process.env, YASA_JS_TOP_LEVEL: '0', YASA_SHARED_SOURCE: '0', YASA_JS_LIBRARY: '0', YASA_PROMISIFY: '0', YASA_COMPILED_NAMES: '0', ...env },
     })
     assert(fs.existsSync(`${dir}/o/scan_summary.json`), String(run.stderr))
     if (!fs.existsSync(`${dir}/o/report.sarif`)) return 0
@@ -130,6 +130,23 @@ describe('source fixes of YASA+', function () {
     assert.equal(filesWithFinding([body('cp.exec')], { YASA_PROMISIFY: '1' }), 1)
     assert.equal(filesWithFinding([body('fs.stat')], { YASA_PROMISIFY: '1' }), 0)
   })
+
+  for (const [variable, call, found] of [
+    ['child_process_1', '(0, child_process_1.exec)', 1],
+    ['child_process_1', 'child_process_1.exec', 1],
+    ['child_process_1', 'child_process_1.default.exec', 1],
+    ['node_child_process_1', '(0, node_child_process_1.exec)', 1],
+    ['import_child_process2', 'import_child_process2.default.exec', 1],
+    ['child_process_2_1', 'child_process_2_1.exec', 0],
+    ['my_child_process_1', '(0, my_child_process_1.exec)', 0],
+    ['child_process_1', '(0, child_process_1.execute)', 0],
+    ['child_process_1', 'child_process_1.other.exec', 0],
+  ] as const)
+    it(`YASA_COMPILED_NAMES: ${call}(x) is ${found ? 'a' : 'no'} sink`, () => {
+      const code = `const ${variable} = __importStar(require('x'));\nfunction f() { ${call}(process.argv[2]); }\nf();\n`
+      assert.equal(filesWithFinding([code], {}), 0)
+      assert.equal(filesWithFinding([code], { YASA_COMPILED_NAMES: '1' }), found)
+    })
 
   it('YASA_REJECTED_FILES: a file that does not parse is left out, and the others are analysed', () => {
     const list = path.join(os.tmpdir(), `yasa-rejected-${process.pid}.txt`)

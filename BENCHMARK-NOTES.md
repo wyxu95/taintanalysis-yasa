@@ -125,8 +125,9 @@ marked and the sink not reached 184, no source marked 8, sink file not loaded 4.
 
 ## YASA+ (2026-12-15)
 
-YASA+ is YASA with the benchmark's configuration and four fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
-`--rules benchmark --sources roles --fix top-level,callbacks,natives,skip-broken-files`.
+YASA+ is YASA with the benchmark's configuration and five fixes: `misc/pipeline-yasa-plus.json` of evaluation-pipeline,
+`--rules benchmark --sources roles --fix top-level,callbacks,natives,compiled-names,
+skip-broken-files`.
 It has no source and no sink
 of a third-party package beside those of YASA's own rules (the user's decision, 2026-12-15); the wrapper's option
 `--packages listed` adds those of `misc/packages.json`. Stock YASA is
@@ -162,6 +163,13 @@ of a third-party package beside those of YASA's own rules (the user's decision, 
   pipes to a stream, an event emitter's `emit`, the callbacks of `zlib`, the arguments of `setTimeout` and
   `process.nextTick`, generators, `bind`, `catch`, `new Map([...])`, `[...new Set()]`, `StringDecoder`, `Object.keys`,
   `unshift` and `String.raw`.
+- **compiled-names** (2026-12-16, `YASA_COMPILED_NAMES=1`; the user allowed it as a trivial fix): a sink is also found in the
+  call that a compiler writes, by the text of the call alone: `child_process_1.exec(x)`, `fs_1.default.readFile(x)`,
+  `node_fs_1.readFile(x)`, `import_fs2.readFile(x)` and `(0, fs_1.readFile)(x)`. YASA finds these when the module is loaded with
+  plain `require`, but not behind `__importStar`, `__importDefault` or `__toESM`, which it does not see through. No data is
+  followed. Of 18 small programs, each with `process.argv[2]` and with an exported parameter, YASA+ finds 7 without the fix and
+  18 with it. It can change 97 of the 1278 cases, by a text search in their code (`results/compiled_cases.py` of
+  evaluation-pipeline). Sources keep their rule: a function's name, so `(0, fs_1.readFileSync)(p)` is no source.
 - **skip-broken-files** (`YASA_REJECTED_FILES=<file>`): as published, one file that does not parse ends the analysis of the
   whole project. With the switch it is analysed as an empty file and counted as `rejectedFiles`.
 

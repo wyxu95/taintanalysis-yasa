@@ -25,6 +25,33 @@ const TAINT_TAG_NAME_JS_TAINT = 'JS_INPUT'
 const LIBRARY_EXPORT_ATTRIBUTE = 'jsLibraryExport'
 
 /**
+ * YASA_COMPILED_NAMES=1: the call of a module's function as compilers write it, by its text alone, as <module>.<function>
+ * with the module as moduleVariable gives it: child_process_1.exec(x), fs_1.default.readFile(x), node_fs_1.readFile(x),
+ * import_fs2.readFile(x) and (0, fs_1.readFile)(x). Undefined for a call without such a mark.
+ * @param callee
+ */
+function compiledName(callee: any): string | undefined {
+  const comma = callee?.type === 'Sequence'
+  const call = comma ? callee.expressions?.at(-1) : callee
+  if (call?.type !== 'MemberAccess' || call.computed || !call.property?.name) return undefined
+  const ofDefault = call.object?.type === 'MemberAccess' && call.object.property?.name === 'default'
+  const variable = (ofDefault ? call.object.object : call.object)?.name
+  const [, prefix, name, number] = /^((?:import_)?(?:node_)?)(\w+?)(_\d+|(?<=^import_\w+?)\d+)?$/.exec(variable ?? '') ?? []
+  return name && (comma || ofDefault || prefix || number) ? `${name}.${call.property.name}` : undefined
+}
+
+/**
+ * The module of a rule as a compiler names its variable: node:fs.readFile -> fs.readFile, fs/promises.readFile ->
+ * promises.readFile, child_process.exec, fs-extra.readFile -> fs_extra.readFile
+ * @param fsig
+ */
+function moduleVariable(fsig: string): string {
+  const dot = fsig.lastIndexOf('.')
+  const name = fsig.slice(0, Math.max(dot, 0)).replace(/^node:/, '')
+  return `${/^fs[/.]promises$/.test(name) ? 'promises' : name.replace(/\W/g, '_')}${fsig.slice(dot)}`
+}
+
+/**
  *
  */
 class JsTaintChecker extends TaintChecker {
@@ -405,6 +432,8 @@ class JsTaintChecker extends TaintChecker {
     // YASA_PROMISIFY=1: util.promisify(f) is the sink that f is
     const promisified = fclos?.getMisc?.('promisified')
     if (!rule && promisified) rule = rules.find((r: any) => r.fsig === promisified) ?? null
+    const compiled = !rule && process.env.YASA_COMPILED_NAMES === '1' && compiledName(node.callee)
+    if (compiled) rule = rules.find((r: any) => r.fsig && moduleVariable(r.fsig) === compiled) ?? null
 
     if (rule) {
       const args = Rules.prepareArgs(callInfo, fclos, rule)
